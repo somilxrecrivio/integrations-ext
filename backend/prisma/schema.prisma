@@ -1,0 +1,71 @@
+// Prisma schema — greytHR Auto BGV Trigger
+// Implements architecture.md §3 exactly. Every row is scoped by tenantId.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model GreythrConnection {
+  id               String           @id @default(cuid())
+  tenantId         String           @unique
+  domain           String // acme.greythr.com (plaintext identifier)
+  clientId         String // plaintext identifier
+  clientSecretEnc  String // AES-256-GCM: "iv.tag.ciphertext" (base64) — encrypted at rest
+  baselineComplete Boolean          @default(false)
+  status           ConnectionStatus @default(CONNECTED)
+  lastSyncAt       DateTime?
+  createdAt        DateTime         @default(now())
+  updatedAt        DateTime         @updatedAt
+}
+
+enum ConnectionStatus {
+  CONNECTED
+  BROKEN
+  DISABLED
+}
+
+model SeenEmployee {
+  // per-tenant "seen" set — the basis for new-hire detection via set difference
+  id          String   @id @default(cuid())
+  tenantId    String
+  externalId  String // greytHR employeeId
+  firstSeenAt DateTime @default(now())
+
+  @@unique([tenantId, externalId])
+}
+
+model Verification {
+  id           String             @id @default(cuid())
+  tenantId     String
+  externalId   String // greytHR employeeId
+  status       VerificationStatus @default(PENDING_CONSENT)
+  candidate    Json // mapped from greytHR
+  consentToken String?            @unique // opaque token for hosted consent
+  consentAt    DateTime?
+  createdAt    DateTime           @default(now())
+  updatedAt    DateTime           @updatedAt
+
+  @@unique([tenantId, externalId]) // idempotency: one verification per employee per tenant
+}
+
+enum VerificationStatus {
+  PENDING_CONSENT
+  NEEDS_DATA
+  READY
+  RUNNING
+  COMPLETED
+  CANCELLED
+}
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  tenantId  String
+  action    String // CONNECTION_CREATED, BGV_TRIGGERED, CONSENT_GIVEN, ...
+  detail    Json?
+  createdAt DateTime @default(now())
+}
